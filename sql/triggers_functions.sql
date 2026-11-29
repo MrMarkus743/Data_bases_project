@@ -36,7 +36,6 @@ END;
 $$ LANGUAGE plpgsql;
 
 
-
 CREATE OR REPLACE FUNCTION check_loan_limit() RETURNS TRIGGER AS $$
 DECLARE
     v_annual_inc NUMERIC;
@@ -56,7 +55,6 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER trg_check_loan_limit
 BEFORE INSERT OR UPDATE ON loans
 FOR EACH ROW EXECUTE FUNCTION check_loan_limit();
-
 
 
 CREATE OR REPLACE FUNCTION check_joint_limit() RETURNS TRIGGER AS $$
@@ -85,7 +83,6 @@ $$ LANGUAGE plpgsql;
 CREATE TRIGGER trg_check_joint_limit
 BEFORE INSERT OR UPDATE ON joint_applications
 FOR EACH ROW EXECUTE FUNCTION check_joint_limit();
-
 
 
 CREATE OR REPLACE FUNCTION process_audit_log() RETURNS TRIGGER AS $$
