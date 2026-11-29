@@ -37,15 +37,11 @@ $$ LANGUAGE plpgsql;
 
 
 CREATE OR REPLACE FUNCTION check_loan_limit() RETURNS TRIGGER AS $$
-DECLARE
-    v_annual_inc NUMERIC;
 BEGIN
-    SELECT annual_inc INTO v_annual_inc FROM loans WHERE loan_id = NEW.loan_id;
-    
-    IF v_annual_inc IS NOT NULL AND v_annual_inc > 0 THEN
-        IF NEW.installment > (v_annual_inc / 12 * 0.5) THEN
+    IF NEW.annual_inc IS NOT NULL AND NEW.annual_inc > 0 THEN
+        IF NEW.installment > (NEW.annual_inc / 12 * 0.5) THEN
             RAISE EXCEPTION 'Сумма платежа (%) превышает 50%% от месячного дохода (%)', 
-                NEW.installment, (v_annual_inc / 12);
+                NEW.installment, (NEW.annual_inc / 12);
         END IF;
     END IF;
     RETURN NEW;
