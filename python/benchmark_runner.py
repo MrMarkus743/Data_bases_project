@@ -95,7 +95,10 @@ def reset_database(database_url: str) -> None:
     """Очищает таблицы данных перед повторным бенчмарком, сохраняя справочник целей."""
     with psycopg.connect(database_url) as conn:
         with conn.cursor() as cur:
-            cur.execute("TRUNCATE clients, loans RESTART IDENTITY CASCADE;")
+            cur.execute(
+            "TRUNCATE clients, loans, credit_profiles, loan_financial_state, "
+            "joint_applications, guarantors, collaterals RESTART IDENTITY;"
+            )
         conn.commit()
 
 

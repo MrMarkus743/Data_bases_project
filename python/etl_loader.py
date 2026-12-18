@@ -66,6 +66,13 @@ def load_purpose_map(conn: psycopg.Connection) -> dict[str, int]:
         mapping = {name.lower(): pid for name, pid in cur.fetchall()}
     if not mapping:
         raise RuntimeError("Таблица loan_purposes пуста. Сначала примените sql/seed.sql.")
+    
+    if "other" not in mapping:
+        raise RuntimeError(
+            "В таблице loan_purposes отсутствует категория 'other'. "
+            "Проверьте sql/seed.sql."
+        )
+    
     return mapping
 
 
@@ -135,13 +142,13 @@ def clean_base_chunk(df: pd.DataFrame, purpose_map: dict[str, int]) -> tuple[pd.
         raise ValueError(f"Недопустимые значения application_type: {bad_values}")
     df["application_type"] = application_types.map({"individual": "Individual", "joint app": "Joint"})
 
-    other_id = purpose_map.get("other")
+    other_id = purpose_map["other"]
     mapped_purpose = df["purpose"].astype("string").str.lower().str.strip().map(purpose_map)
     purpose_fallbacks = int(mapped_purpose.isna().sum())
+
     if purpose_fallbacks:
-        if other_id is None:
-            raise ValueError("В loan_purposes отсутствует категория 'other' для неизвестных purpose.")
         mapped_purpose = mapped_purpose.fillna(other_id)
+
     df["purpose_id"] = mapped_purpose.astype("int16")
 
     df["grade"] = df["grade"].astype("string").str.strip().str.upper().str.slice(0, 1)
@@ -152,7 +159,7 @@ def clean_base_chunk(df: pd.DataFrame, purpose_map: dict[str, int]) -> tuple[pd.
     if "addr_state" in df.columns:
         df["addr_state"] = df["addr_state"].astype("string").str.strip().str.upper().str.slice(0, 2)
     if "zip_code" in df.columns:
-        zips = df["zip_code"].astype("string").str.strip().str.slice(0, 5)
+        zips = df["zip_code"].astype("string").str.strip()
         df["zip_code"] = zips.where(zips.str.match(ZIP_PATTERN, na=False))
 
     return df, dropped, purpose_fallbacks
