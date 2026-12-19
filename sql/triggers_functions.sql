@@ -1,6 +1,5 @@
 BEGIN;
 
-
 CREATE OR REPLACE FUNCTION calculate_risk_level(
     p_dti NUMERIC,
     p_grade CHAR(1),
@@ -36,11 +35,18 @@ END;
 $$ LANGUAGE plpgsql;
 
 
+-- Проверка лимита только для Individual-заявок.
+-- Joint-заявки проверяются в check_joint_limit() после вставки в joint_applications.
 CREATE OR REPLACE FUNCTION check_loan_limit() RETURNS TRIGGER AS $$
 DECLARE
     v_annual_inc NUMERIC;
     v_coeff      NUMERIC := 0.5;
 BEGIN
+    -- Joint-заявки пропускаем: их проверит триггер на joint_applications
+    IF NEW.application_type = 'Joint' THEN
+        RETURN NEW;
+    END IF;
+
     v_annual_inc := NEW.annual_inc;
 
     IF v_annual_inc IS NULL OR v_annual_inc <= 0 THEN
@@ -55,7 +61,7 @@ BEGIN
     ELSIF NEW.verification_status = 'Verified' THEN
         v_coeff := 0.5;
     ELSE
-        v_coeff := 0.3; 
+        v_coeff := 0.3;
     END IF;
 
     IF NEW.installment > (v_annual_inc / 12 * v_coeff) THEN
@@ -75,11 +81,13 @@ FOR EACH ROW EXECUTE FUNCTION check_loan_limit();
 
 CREATE OR REPLACE FUNCTION check_joint_limit() RETURNS TRIGGER AS $$
 DECLARE
-    v_annual_inc    NUMERIC;
-    v_installment   NUMERIC;
-    v_verification  VARCHAR(20);
-    v_total_inc     NUMERIC;
-    v_coeff         NUMERIC := 0.5;
+    v_annual_inc       NUMERIC;
+    v_installment      NUMERIC;
+    v_verification     VARCHAR(20);
+    v_total_inc        NUMERIC;
+    v_coeff_main       NUMERIC;
+    v_coeff_joint      NUMERIC;
+    v_coeff            NUMERIC;
 BEGIN
     SELECT l.annual_inc, l.installment, l.verification_status
       INTO v_annual_inc, v_installment, v_verification
@@ -102,20 +110,34 @@ BEGIN
 
     v_total_inc := v_annual_inc + NEW.annual_inc_joint;
 
-
+    -- Коэффициент основного заёмщика
     IF v_verification = 'Not Verified' THEN
-        v_coeff := 0.3;
+        v_coeff_main := 0.3;
     ELSIF v_verification = 'Source Verified' THEN
-        v_coeff := 0.4;
+        v_coeff_main := 0.4;
     ELSIF v_verification = 'Verified' THEN
-        v_coeff := 0.5;
+        v_coeff_main := 0.5;
     ELSE
-        v_coeff := 0.3;
+        v_coeff_main := 0.3;
     END IF;
 
+    -- Коэффициент созаёмщика (verification_status_joint)
+    IF NEW.verification_status_joint = 'Not Verified' THEN
+        v_coeff_joint := 0.3;
+    ELSIF NEW.verification_status_joint = 'Source Verified' THEN
+        v_coeff_joint := 0.4;
+    ELSIF NEW.verification_status_joint = 'Verified' THEN
+        v_coeff_joint := 0.5;
+    ELSE
+        v_coeff_joint := 0.3;
+    END IF;
+
+    -- Берём более строгий (минимальный) коэффициент из двух
+    v_coeff := LEAST(v_coeff_main, v_coeff_joint);
+
     IF v_installment > (v_total_inc / 12 * v_coeff) THEN
-        RAISE EXCEPTION 'Совокупный платеж (%) превышает %% от совокупного месячного дохода (%) (статус: %)',
-            v_installment, (v_total_inc / 12), v_verification;
+        RAISE EXCEPTION 'Совокупный платеж (%) превышает %% от совокупного месячного дохода (%) (статус осн.: %, статус созаёмщика: %)',
+            v_installment, (v_total_inc / 12), v_verification, NEW.verification_status_joint;
     END IF;
 
     RETURN NEW;
@@ -189,7 +211,6 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Триггеры аудита 
 DROP TRIGGER IF EXISTS trg_audit_clients ON clients;
 CREATE TRIGGER trg_audit_clients
 AFTER INSERT OR UPDATE OR DELETE ON clients
@@ -204,6 +225,5 @@ DROP TRIGGER IF EXISTS trg_audit_guarantors ON guarantors;
 CREATE TRIGGER trg_audit_guarantors
 AFTER INSERT OR UPDATE OR DELETE ON guarantors
 FOR EACH ROW EXECUTE FUNCTION process_audit_log();
-
 
 COMMIT;
