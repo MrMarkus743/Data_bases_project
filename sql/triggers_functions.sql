@@ -1,8 +1,6 @@
 BEGIN;
 
--- ============================================================================
--- 1. calculate_risk_level (без изменений)
--- ============================================================================
+
 CREATE OR REPLACE FUNCTION calculate_risk_level(
     p_dti NUMERIC,
     p_grade CHAR(1),
@@ -38,11 +36,6 @@ END;
 $$ LANGUAGE plpgsql;
 
 
--- ============================================================================
--- 2. check_loan_limit (исправлено по комментариям MrMarkus743)
---    - блокировка при NULL/0 annual_inc
---    - учёт verification_status (коэффициенты)
--- ============================================================================
 CREATE OR REPLACE FUNCTION check_loan_limit() RETURNS TRIGGER AS $$
 DECLARE
     v_annual_inc NUMERIC;
@@ -50,13 +43,11 @@ DECLARE
 BEGIN
     v_annual_inc := NEW.annual_inc;
 
-    -- 1. Доход обязателен и должен быть > 0
     IF v_annual_inc IS NULL OR v_annual_inc <= 0 THEN
         RAISE EXCEPTION 'Заявка % отклонена: годовой доход отсутствует или равен нулю',
             NEW.loan_id;
     END IF;
 
-    -- 2. Учёт статуса верификации дохода
     IF NEW.verification_status = 'Not Verified' THEN
         v_coeff := 0.3;
     ELSIF NEW.verification_status = 'Source Verified' THEN
@@ -64,10 +55,9 @@ BEGIN
     ELSIF NEW.verification_status = 'Verified' THEN
         v_coeff := 0.5;
     ELSE
-        v_coeff := 0.3; -- неизвестный статус трактуем как неподтверждённый
+        v_coeff := 0.3; 
     END IF;
 
-    -- 3. Проверка лимита платежа
     IF NEW.installment > (v_annual_inc / 12 * v_coeff) THEN
         RAISE EXCEPTION 'Сумма платежа (%) превышает %% от месячного дохода (%) (статус: %)',
             NEW.installment, v_coeff * 100, (v_annual_inc / 12), NEW.verification_status;
@@ -83,11 +73,6 @@ BEFORE INSERT OR UPDATE ON loans
 FOR EACH ROW EXECUTE FUNCTION check_loan_limit();
 
 
--- ============================================================================
--- 3. check_joint_limit (исправлено по комментариям MrMarkus743 и ProgCodTim)
---    - вынесен DECLARE из IF (синтаксис PL/pgSQL)
---    - учёт совместного дохода и verification_status
--- ============================================================================
 CREATE OR REPLACE FUNCTION check_joint_limit() RETURNS TRIGGER AS $$
 DECLARE
     v_annual_inc    NUMERIC;
@@ -117,7 +102,7 @@ BEGIN
 
     v_total_inc := v_annual_inc + NEW.annual_inc_joint;
 
-    -- Коэффициент по статусу верификации (берём статус основного заёмщика)
+
     IF v_verification = 'Not Verified' THEN
         v_coeff := 0.3;
     ELSIF v_verification = 'Source Verified' THEN
@@ -143,11 +128,6 @@ BEFORE INSERT OR UPDATE ON joint_applications
 FOR EACH ROW EXECUTE FUNCTION check_joint_limit();
 
 
--- ============================================================================
--- 4. process_audit_log (исправлено по комментариям MrMarkus743)
---    - record_id определяется по TG_TABLE_NAME
---    - добавлен триггер аудита на clients
--- ============================================================================
 CREATE OR REPLACE FUNCTION process_audit_log() RETURNS TRIGGER AS $$
 DECLARE
     v_old_data  JSONB;
@@ -209,7 +189,7 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
--- Триггеры аудита (добавлен clients по комментарию MrMarkus743)
+-- Триггеры аудита 
 DROP TRIGGER IF EXISTS trg_audit_clients ON clients;
 CREATE TRIGGER trg_audit_clients
 AFTER INSERT OR UPDATE OR DELETE ON clients
@@ -225,7 +205,5 @@ CREATE TRIGGER trg_audit_guarantors
 AFTER INSERT OR UPDATE OR DELETE ON guarantors
 FOR EACH ROW EXECUTE FUNCTION process_audit_log();
 
--- При необходимости добавьте аналогичные триггеры на остальные таблицы:
--- credit_profiles, loan_financial_state, joint_applications, collaterals, loan_purposes
 
 COMMIT;
