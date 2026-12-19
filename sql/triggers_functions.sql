@@ -59,8 +59,8 @@ BEGIN
     END IF;
 
     IF NEW.installment > (v_annual_inc / 12 * v_coeff) THEN
-        RAISE EXCEPTION 'Сумма платежа (%) превышает %% от месячного дохода (%) (лимит % от дохода, статус: %)',
-            NEW.installment, v_coeff * 100, (v_annual_inc / 12), NEW.verification_status;
+        RAISE EXCEPTION 'Сумма платежа (%) превышает %% от месячного дохода (%) (статус: %)',
+            NEW.installment, (v_annual_inc / 12), NEW.verification_status;
     END IF;
 
     RETURN NEW;
@@ -115,7 +115,7 @@ BEGIN
 
     IF v_installment > (v_total_inc / 12 * v_coeff) THEN
         RAISE EXCEPTION 'Совокупный платеж (%) превышает %% от совокупного месячного дохода (%) (статус: %)',
-            v_installment, v_coeff * 100, (v_total_inc / 12), v_verification;
+            v_installment, (v_total_inc / 12), v_verification;
     END IF;
 
     RETURN NEW;
