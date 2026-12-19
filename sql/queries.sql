@@ -9,8 +9,8 @@ WITH last_year AS (
         l.funded_amnt,
         fs.total_pymnt,
         fs.out_prncp
-    FROM loans l
-    JOIN loan_financial_state fs ON fs.loan_id = l.loan_id
+    FROM loans AS l
+    INNER JOIN loan_financial_state AS fs ON fs.loan_id = l.loan_id
     WHERE l.issue_d >= (
         SELECT MAX(issue_d) - INTERVAL '1 year' FROM loans
     )
@@ -21,8 +21,8 @@ client_profit AS (
         c.addr_state,
         SUM(ly.total_pymnt - ly.funded_amnt) AS net_profit,
         SUM(ly.out_prncp) AS total_out_prncp
-    FROM last_year ly
-    JOIN clients c ON c.client_id = ly.client_id
+    FROM last_year AS ly
+    INNER JOIN clients AS c ON c.client_id = ly.client_id
     GROUP BY c.client_id, c.addr_state
 )
 SELECT
@@ -34,7 +34,7 @@ FROM client_profit
 ORDER BY net_profit DESC
 LIMIT 5;
 
---2. Кредитные договоры, где сумма залога < 80% от суммы кредита
+--2. Кредитные договоры, где сумма залога<80% от суммы кредита
 --(CTE + подзапрос)
 WITH collateral_agg AS (
     SELECT
@@ -51,8 +51,8 @@ SELECT
         COALESCE(c.total_appraised_value, 0) / NULLIF(l.loan_amnt, 0),
         4
     ) AS coverage_ratio
-FROM loans l
-LEFT JOIN collateral_agg c ON c.loan_id = l.loan_id
+FROM loans AS l
+LEFT JOIN collateral_agg AS c ON c.loan_id = l.loan_id
 WHERE COALESCE(c.total_appraised_value, 0) < 0.8 * l.loan_amnt;
 
 --3. Распределение статусов займов по целям (JOIN + GROUP BY)
@@ -65,8 +65,8 @@ SELECT
         / COUNT(*),
         2
     ) AS bad_share_pct
-FROM loans l
-JOIN loan_purposes lp ON lp.purpose_id = l.purpose_id
+FROM loans AS l
+INNER JOIN loan_purposes AS lp ON lp.purpose_id = l.purpose_id
 GROUP BY lp.purpose_name
 ORDER BY bad_share_pct DESC;
 
@@ -88,11 +88,11 @@ SELECT
         / COUNT(*),
         2
     ) AS default_share_pct
-FROM loans l
-JOIN clients c ON c.client_id = l.client_id
-JOIN loan_purposes lp ON lp.purpose_id = l.purpose_id
-LEFT JOIN credit_profiles cp ON cp.loan_id = l.loan_id
-LEFT JOIN loan_financial_state fs ON fs.loan_id = l.loan_id
+FROM loans AS l
+INNER JOIN clients AS c ON c.client_id = l.client_id
+INNER JOIN loan_purposes AS lp ON lp.purpose_id = l.purpose_id
+LEFT JOIN credit_profiles AS cp ON cp.loan_id = l.loan_id
+LEFT JOIN loan_financial_state AS fs ON fs.loan_id = l.loan_id
 GROUP BY c.client_id, c.addr_state, l.grade, l.term_months, lp.purpose_name
 WITH NO DATA;
 
@@ -104,8 +104,8 @@ SELECT
     l.grade,
     cp.dti,
     DENSE_RANK() OVER (PARTITION BY l.grade ORDER BY cp.dti DESC) AS dti_rank
-FROM loans l
-JOIN credit_profiles cp ON cp.loan_id = l.loan_id
+FROM loans AS l
+INNER JOIN credit_profiles AS cp ON cp.loan_id = l.loan_id
 WHERE cp.dti IS NOT NULL;
 
 --6. Топ-3 проблемных займа по штатам (оконная функция + CTE)
@@ -119,8 +119,8 @@ WITH ranked AS (
             PARTITION BY c.addr_state
             ORDER BY l.loan_amnt DESC
         ) AS rn
-    FROM loans l
-    JOIN clients c ON c.client_id = l.client_id
+    FROM loans AS l
+    INNER JOIN clients AS c ON c.client_id = l.client_id
     WHERE l.loan_status IN ('Charged Off', 'Default')
 )
 SELECT *
